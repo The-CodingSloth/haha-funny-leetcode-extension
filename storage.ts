@@ -3,6 +3,7 @@ import { Storage } from "@plasmohq/storage"
 const storage = new Storage()
 
 export const getProblemUrl = async () => await storage.get("problemURL")
+export const getProblemDate = async () => await storage.get("problemDate")
 export const getProblemSet = async () =>
   (await storage.get("problemSets")) ?? "all"
 export const getDifficulty = async () =>
