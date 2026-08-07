@@ -5,6 +5,7 @@ import {
   getLeetCodeProblemFromProblemSet
 } from "~leetcodeProblems"
 import type { APILeetCodeProblem, UserState } from "~types"
+import { isSameLeetCodeProblem } from "~urlUtils"
 
 const LEETCODE_URL = "https://leetcode.com"
 const RULE_ID = 1
@@ -13,20 +14,16 @@ const isLeetCodeUrl = (url: string) => url.includes(LEETCODE_URL)
 const isSubmissionSuccessURL = (url: string) =>
   url.includes("/submissions/detail/") && url.includes("/check/")
 
-const sendUserSolvedMessage = (languageUsed: string) => {
-  chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-    chrome.tabs.sendMessage(tabs[0].id, {
-      action: "userSolvedProblem",
-      language: languageUsed
-    })
+const sendUserSolvedMessage = (tabId: number, languageUsed: string) => {
+  chrome.tabs.sendMessage(tabId, {
+    action: "userSolvedProblem",
+    language: languageUsed
   })
 }
 
-const sendUserFailedMessage = () => {
-  chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-    chrome.tabs.sendMessage(tabs[0].id, {
-      action: "userFailedProblem"
-    })
+const sendUserFailedMessage = (tabId: number) => {
+  chrome.tabs.sendMessage(tabId, {
+    action: "userFailedProblem"
   })
 }
 
@@ -236,25 +233,20 @@ const checkIfUserSolvedProblem = async (
 ) => {
   // If the user has already solved the problem, then don't do anything
   if (await storage.getProblemSolved()) return
-  // Get the current active tab's URL
+  // Get the URL of the tab that made this request (not necessarily the
+  // focused tab - the user may have switched away while waiting on the judge)
   let currentURL = ""
   try {
-    const [activeTab] = await new Promise<chrome.tabs.Tab[]>((resolve) => {
-      chrome.tabs.query({ active: true, currentWindow: true }, resolve)
-    })
-
-    currentURL = activeTab.url
+    const tab = await chrome.tabs.get(details.tabId)
+    currentURL = tab.url ?? ""
   } catch (error) {
-    console.error("Error getting active tab:", error)
+    console.error("Error getting tab for submission check:", error)
     return
   }
 
   const problemUrl = await storage.getProblemUrl()
 
-  const sameUrl =
-    problemUrl === currentURL || problemUrl + "description/" === currentURL
-
-  if (!sameUrl) {
+  if (!isSameLeetCodeProblem(problemUrl, currentURL)) {
     return
   }
 
@@ -285,7 +277,7 @@ const checkIfUserSolvedProblem = async (
       if (data.status_msg !== "Accepted") {
         if (hyperTortureMode) {
           await resetHyperTortureStreak()
-          sendUserFailedMessage()
+          sendUserFailedMessage(details.tabId)
         }
         return
       }
@@ -307,7 +299,7 @@ const checkIfUserSolvedProblem = async (
           }
           await updateStorage()
         } else {
-          sendUserSolvedMessage(data?.lang)
+          sendUserSolvedMessage(details.tabId, data?.lang)
         }
       }
     } catch (error) {
@@ -372,7 +364,26 @@ const getMsUntilMidnight = () => {
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
-  await updateStorage()
+  // onInstalled fires on every extension reload, not just first install -
+  // only generate a new problem if today doesn't already have one, so
+  // reloading (dev, or a temporary add-on after a browser restart)
+  // doesn't wipe an in-progress or already-solved problem.
+  const [problemUrl, problemDate] = await Promise.all([
+    storage.getProblemUrl(),
+    storage.getProblemDate()
+  ])
+  const hasTodaysProblem =
+    Boolean(problemUrl) && problemDate === new Date().toDateString()
+
+  if (hasTodaysProblem) {
+    const isSolved = await storage.getProblemSolved()
+    if (!isSolved && (await storage.getEnableRedirectOnEveryProblem())) {
+      await setRedirectRule(problemUrl)
+    }
+  } else {
+    await updateStorage()
+  }
+
   await tryResetStreak()
   await toggleUrlListener(await getHyperTortureMode())
 })
