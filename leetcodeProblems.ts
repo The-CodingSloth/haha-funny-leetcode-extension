@@ -45,7 +45,8 @@ export async function getLeetCodeProblemFromProblemSet(
       allNeetcode: "leetcode-problems/allProblems.json",
       NeetCode150: "leetcode-problems/neetCode150Problems.json",
       Blind75: "leetcode-problems/blind75Problems.json",
-      metaTop100: "leetcode-problems/metaTop100.json"
+      metaTop100: "leetcode-problems/metaTop100.json",
+      algomapRoadmap: "leetcode-problems/algomapRoadmapProblems.json"
     }
 
     const res = await fetch(chrome.runtime.getURL(problemSetURLs[problemSet]))
